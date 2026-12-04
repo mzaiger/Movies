@@ -117,6 +117,7 @@
         <span>Filter</span>
         <button class="sort-btn" id="favBtn" type="button">★ Favorites</button>
         <button class="sort-btn" id="streamBtn" type="button" title="Only movies streaming in the US (subscription or free with ads)">▶ Streaming</button>
+        <button class="sort-btn" id="boxBtn" type="button" title="Only movies with a box office ($2M or more, or $1M or more with a Rotten Tomatoes or IMDb score)">$ Box Office</button>
       </div>
     </div>
   </div>
@@ -156,6 +157,7 @@ let months = parseInt(pref('movies_months', '3'), 10); if (!FRAMES.includes(mont
 let sort = pref('movies_sort', 'rank') === 'date' ? 'date' : 'rank';
 let favOnly = pref('movies_favonly', '0') === '1';
 let streamOnly = pref('movies_streamonly', '0') === '1';
+let boxOnly = pref('movies_boxonly', '0') === '1';
 // TMDb lists pre-orders and in-theater titles as rent/buy; only show it once the digital release has happened
 const rentBuyNow = m => {
   if (!m.rentbuy) return false;
@@ -336,15 +338,16 @@ async function render() {
   list.forEach((m, i) => { m.rank = i + 1; });
   if (favOnly) list = list.filter(m => favs.has(m.id));
   if (streamOnly) list = list.filter(isStreaming);
+  if (boxOnly) list = list.filter(hasBox);
   if (sort === 'date') list.sort((a, b) => b.release.localeCompare(a.release) || a.rank - b.rank);
 
   $('count').textContent = `${list.length} movie${list.length === 1 ? '' : 's'}${months ? ` released in the last ${span(months)}` : ''} · ranked by ${tabDef.hint.toLowerCase()}`;
   const grid = $('grid');
   if (!list.length) {
-    grid.innerHTML = `<div class="empty">${!index ? (location.protocol === 'file:' ? 'Browsers block this page from reading its data files when it is opened straight from disk. Open it through GitHub Pages, or run “python -m http.server” in this folder and visit http://localhost:8000.' : 'No data yet. Run the “Update recent movies” workflow once (Actions tab).') : favOnly ? 'No favorites in this window. Star a movie to pin it here.' : streamOnly ? 'No streaming movies in this window yet. Streaming info is added on each daily update.' : 'No movies match this tab and time frame. Try a longer period or All.'}</div>`;
+    grid.innerHTML = `<div class="empty">${!index ? (location.protocol === 'file:' ? 'Browsers block this page from reading its data files when it is opened straight from disk. Open it through GitHub Pages, or run “python -m http.server” in this folder and visit http://localhost:8000.' : 'No data yet. Run the “Update recent movies” workflow once (Actions tab).') : favOnly ? 'No favorites in this window. Star a movie to pin it here.' : streamOnly && boxOnly ? 'No streaming movies with a box office in this window. Try a longer period.' : streamOnly ? 'No streaming movies in this window yet. Streaming info is added on each daily update.' : boxOnly ? 'No movies with a box office in this window. Try a longer period.' : 'No movies match this tab and time frame. Try a longer period or All.'}</div>`;
     more = false; lastLen = 0; $('sentinel').style.display = 'none'; return;
   }
-  const key = [tab, months, sort, favOnly, streamOnly].join('|');
+  const key = [tab, months, sort, favOnly, streamOnly, boxOnly].join('|');
   if (key !== lastKey) { lastKey = key; shown = BATCH; }
   const slice = list.slice(0, shown);
   lastLen = list.length;
@@ -377,6 +380,7 @@ function renderTabs() {
   document.querySelectorAll('.sort-btn[data-sort]').forEach(b => b.classList.toggle('active', b.dataset.sort === sort));
   $('favBtn').classList.toggle('active', favOnly);
   $('streamBtn').classList.toggle('active', streamOnly);
+  $('boxBtn').classList.toggle('active', boxOnly);
 }
 
 function setup() {
@@ -393,6 +397,7 @@ function setup() {
   }));
   $('favBtn').addEventListener('click', () => { favOnly = !favOnly; setPref('movies_favonly', favOnly ? 1 : 0); renderTabs(); render(); });
   $('streamBtn').addEventListener('click', () => { streamOnly = !streamOnly; setPref('movies_streamonly', streamOnly ? 1 : 0); renderTabs(); render(); });
+  $('boxBtn').addEventListener('click', () => { boxOnly = !boxOnly; setPref('movies_boxonly', boxOnly ? 1 : 0); renderTabs(); render(); });
   $('grid').addEventListener('click', e => {
     const b = e.target.closest('[data-more]'); if (!b) return;
     const id = parseInt(b.dataset.more, 10), d = b.previousElementSibling;
