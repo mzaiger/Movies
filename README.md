@@ -23,7 +23,7 @@ Add both under **Settings > Secrets and variables > Actions**. `TMDB_Key` can be
 | `data/YYYY-MM.json` | One file per release month, movies sorted by All score |
 | `data/index.json` | List of months and movie counts, plus the last update time |
 | `data/scores.json` | Every movie's id, release date, scores and a streaming flag (about 50 bytes a movie). The page ranks from this. Rebuilt on every run |
-| `state/usage.json` | OMDb requests spent today (shared by both workflows) |
+| `state/usage.json` | OMDb requests spent today and this month (shared by both workflows) |
 | `state/history_state.json` | The next month and pass number the history job will do |
 | `requirements.txt` | `requests` |
 
@@ -61,9 +61,9 @@ Movies that fail the board rules and are older than `KEEP_DAYS` (60) are removed
 
 ## How the data is built
 
-**Recent (daily, 06:17 UTC).** TMDb discover lists theatrical movies released from the first day of the month `RECENT_MONTHS` (12) months ago until today, most popular first (up to `RECENT_PAGES` x 20, so the top 1000). For each movie it calls TMDb for details (includes trailers, US streaming providers and digital release date) and asks OMDb only if the movie has no OMDb data yet or the data is `REFRESH_DAYS` (7) old. New releases (within `NEW_MOVIE_DAYS`, 14) are checked first and asked about more often: every `NEW_MOVIE_RETRY_DAYS` (3) days until they have scores or OMDb has an answer, and every day while the board counts a movie only through box office and it still has no IMDb score. This job spends at most `OMDB_RECENT_BUDGET` OMDb requests (450 in `movies-daily.yml`; 300 if unset). Once caught up it needs roughly 300 a day, about half for the weekly refresh and half for new releases. The log ends with how many requests it spent and how many movies are still waiting for one; if that number stays above zero for days, raise the budget.
+**Recent (daily, 06:17 UTC).** TMDb discover lists theatrical movies released from the first day of the month `RECENT_MONTHS` (12) months ago until today, most popular first (up to `RECENT_PAGES` x 20, so the top 1000). For each movie it calls TMDb for details (includes trailers, US streaming providers and digital release date) and asks OMDb only if the movie has no OMDb data yet or the data is `REFRESH_DAYS` (7) old. New releases (within `NEW_MOVIE_DAYS`, 14) are checked first and asked about more often: every `NEW_MOVIE_RETRY_DAYS` (3) days until they have scores or OMDb has an answer, and every day while the board counts a movie only through box office and it still has no IMDb score. This job spends at most `OMDB_RECENT_BUDGET` OMDb requests (225 in `movies-daily.yml`; 300 if unset). Once caught up it needs roughly 300 a day, about half for the weekly refresh and half for new releases, so at 225 the weekly refresh of older movies runs a little behind (new releases are always done first). The log ends with how many requests it spent and how many movies are still waiting for one; if that number stays above zero for days, raise the budget (and lower Shows' to match).
 
-**History (daily, 09:17 UTC).** Uses whatever is left of the OMDb allowance: `OMDB_DAILY_LIMIT` (1000) minus `OMDB_MARGIN` (50) minus what the recent job spent. It works backwards one release month at a time, starting just before the recent window, taking movies with at least `HISTORY_MIN_VOTES` (50) TMDb votes, most-voted first. When the allowance runs out it saves and stops; the next day it resumes in the same month, then moves on. It reaches `HISTORY_FLOOR_YEAR` (1900), then **starts over**: the pass number in `state/history_state.json` goes up by one, it returns to the edge of the recent window and re-checks every movie (new streaming services, scores, trailers). Each movie records the pass that last checked it in `hp`. A new pass only spends OMDb requests on movies whose OMDb data is older than `REFRESH_DAYS`; TMDb streaming data is refreshed for every movie. The pass ends for the day when it reaches the floor, and the next pass begins the following day.
+**History (daily, 09:17 UTC).** Uses whatever is left of the OMDb allowance: `OMDB_DAILY_LIMIT` (500 in the workflows) minus `OMDB_MARGIN` (25) minus what the recent job spent. It works backwards one release month at a time, starting just before the recent window, taking movies with at least `HISTORY_MIN_VOTES` (50) TMDb votes, most-voted first. When the allowance runs out it saves and stops; the next day it resumes in the same month, then moves on. It reaches `HISTORY_FLOOR_YEAR` (1900), then **starts over**: the pass number in `state/history_state.json` goes up by one, it returns to the edge of the recent window and re-checks every movie (new streaming services, scores, trailers). Each movie records the pass that last checked it in `hp`. A new pass only spends OMDb requests on movies whose OMDb data is older than `REFRESH_DAYS`; TMDb streaming data is refreshed for every movie. The pass ends for the day when it reaches the floor, and the next pass begins the following day.
 
 Both workflows share one concurrency group and commit with a rebase-and-retry loop, so they never clash. Run either by hand from the **Actions** tab with *Run workflow*.
 
@@ -98,9 +98,10 @@ Run locally: `pip install -r requirements.txt`, set `TMDB_Key` and `OMDB_Key`, r
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `OMDB_DAILY_LIMIT` | 1000 | Your OMDb daily allowance |
-| `OMDB_MARGIN` | 50 | Requests never spent (the day boundary is not exact) |
-| `OMDB_RECENT_BUDGET` | 300 | Most the recent job may spend (`movies-daily.yml` sets 450) |
+| `OMDB_DAILY_LIMIT` | 1000 | This repo's OMDb daily allowance. Both workflows set 500: half of the key's 1,000 a day, the Shows repo uses the other half |
+| `OMDB_MARGIN` | 50 | Requests never spent (the day boundary is not exact). Both workflows set 25 |
+| `OMDB_MONTHLY_BUDGET` | 0 (off) | Only for an OMDb key with a monthly allowance: this repo's share of it, spent evenly over the days left in the month |
+| `OMDB_RECENT_BUDGET` | 300 | Most the recent job may spend (`movies-daily.yml` sets 225) |
 | `RECENT_MONTHS` | 12 | How many months back the recent job looks |
 | `RECENT_PAGES` | 50 | TMDb pages (20 movies each) for the recent job |
 | `REFRESH_DAYS` | 7 | Days before a movie's OMDb data is refreshed |
@@ -115,4 +116,5 @@ Run locally: `pip install -r requirements.txt`, set `TMDB_Key` and `OMDB_Key`, r
 * TMDb requires the "not endorsed or certified by TMDB" notice (in the footer) and is free for non-commercial use.
 * Box office is often missing for small or very new releases; those movies rank on their other scores.
 * **Rankings cover the whole time frame.** The page first loads `data/scores.json`, one small file with every movie's scores, so 10 Years or All ranks every movie in that window at once. It then fetches the month files (poster, summary, trailer, streaming) only for the cards on screen, a few at a time as you scroll. Month files already loaded are kept. Ties on the All and Box Office tabs break by TMDb id; Rotten Tomatoes and IMDb ties break by box office.
+* **The OMDb key is shared with the Shows repo.** A free key allows 1,000 requests a day, so each repo spends half: both Movies workflows set `OMDB_DAILY_LIMIT` to 500 and `OMDB_MARGIN` to 25 (475 usable a day, 225 of it for the recent job), and the Shows workflows are set the same way. Keep the two limits adding up to 1,000 or less.
 * TMDb and OMDb parameters were written from memory of their docs and tested only against mock responses, so check the first workflow run's log.

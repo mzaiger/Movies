@@ -25,6 +25,7 @@ SKIP_FILE = STATE / "skipped.json"                                # TMDb ids tha
 OMDB_LIMIT = int(os.environ.get("OMDB_DAILY_LIMIT", "1000"))
 OMDB_MARGIN = int(os.environ.get("OMDB_MARGIN", "50"))          # requests never spent
 RECENT_BUDGET = int(os.environ.get("OMDB_RECENT_BUDGET", "300"))  # most the daily job may spend
+MONTHLY = int(os.environ.get("OMDB_MONTHLY_BUDGET", "0"))        # 0 = off. Only for an OMDb key with a monthly allowance: this repo's share of it, spent evenly over the days left in the month
 RECENT_MONTHS = int(os.environ.get("RECENT_MONTHS", "12"))      # how far back the daily job looks
 RECENT_PAGES = int(os.environ.get("RECENT_PAGES", "50"))        # 20 movies per page (50 = top 1000 by popularity)
 REFRESH_DAYS = int(os.environ.get("REFRESH_DAYS", "7"))         # re-ask OMDb for a movie after this
@@ -127,8 +128,18 @@ def usage_today() -> int:
     return u.get("omdb", 0) if u.get("date") == TODAY.isoformat() else 0
 
 
+def month_used() -> int:
+    u = read(STATE / "usage.json", {})
+    return u.get("month_omdb", 0) if u.get("month") == TODAY.strftime("%Y-%m") else 0
+
+
 def budget_left() -> int:
-    return max(0, OMDB_LIMIT - OMDB_MARGIN - usage_today())
+    left = max(0, OMDB_LIMIT - OMDB_MARGIN - usage_today())
+    if MONTHLY:         # a monthly allowance is spread evenly over the days left in the month (today included), so it cannot run out early
+        days_left = (date.fromisoformat(add_months(TODAY.strftime("%Y-%m"), 1) + "-01") - TODAY).days
+        today_cap = (MONTHLY - (month_used() - usage_today())) // days_left
+        left = min(left, max(0, today_cap - usage_today()))
+    return left
 
 
 # ---------- scoring ----------
@@ -291,7 +302,8 @@ class Store:
 
 def checkpoint(store: Store, o: Omdb):
     store.save()
-    write(STATE / "usage.json", {"date": TODAY.isoformat(), "omdb": usage_today() + o.used})
+    write(STATE / "usage.json", {"date": TODAY.isoformat(), "omdb": usage_today() + o.used,
+                                 "month": TODAY.strftime("%Y-%m"), "month_omdb": month_used() + o.used})
     o.used = 0
 
 
