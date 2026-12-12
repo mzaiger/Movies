@@ -31,7 +31,9 @@ jobs:
         env:
           TMDB_Key: ${{ secrets.TMDB_Key }}
           OMDB_Key: ${{ secrets.OMDB_Key }}
-          OMDB_RECENT_BUDGET: "450"   # most OMDb requests this job may spend; the history job gets what is left of the day's 950
+          OMDB_RECENT_BUDGET: "225"   # most OMDb requests this job may spend; the history job gets what is left of the day's 475
+          OMDB_DAILY_LIMIT: "500"     # Movies uses half of the OMDb key's 1,000 a day; Shows uses the other half
+          OMDB_MARGIN: "25"
         run: python movies.py recent
 
       - name: Commit data
